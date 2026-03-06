@@ -1,18 +1,30 @@
-// Importamos useEffect y useState para manejar estados y efectos en el componente principal
+// Archivo: src/App.jsx
+// Componente principal de la aplicación Agenda ADSO.
+// Responsabilidades:
+// - Cargar la lista de contactos desde la API (JSON Server).
+// - Manejar estados globales (contactos, carga, error).
+// - Manejar el contacto en edición.
+// - Conectar el formulario, el buscador y las tarjetas de contactos.
+// - Aplicar búsqueda, ordenamiento y edición.
+
+// Importamos hooks de React
 import { useEffect, useState } from "react";
 
-// Importamos los servicios que se comunican con JSON Server
+// Importamos las funciones de la API (capa de datos)
 import {
   listarContactos,
   crearContacto,
+  actualizarContacto,
   eliminarContactoPorId,
 } from "./api";
 
-// Importamos los componentes hijos
+// Importamos la configuración global de la aplicación
+import { APP_INFO } from "./config";
+
+// Importamos componentes hijos
 import FormularioContacto from "./components/FormularioContacto";
 import ContactoCard from "./components/ContactoCard";
 
-// Componente principal de la aplicación
 function App() {
   // Estado que almacena la lista de contactos obtenidos de la API
   const [contactos, setContactos] = useState([]);
@@ -23,8 +35,17 @@ function App() {
   // Estado para guardar mensajes de error generales de la aplicación
   const [error, setError] = useState("");
 
-  // useEffect que se ejecuta una sola vez al montar el componente
-  // Aquí cargamos los contactos iniciales desde JSON Server
+  // Estado para el término de búsqueda digitado por el usuario
+  const [busqueda, setBusqueda] = useState("");
+
+  // Estado para el orden de los contactos: true = A-Z, false = Z-A
+  const [ordenAsc, setOrdenAsc] = useState(true);
+
+  // Estado para saber qué contacto estamos editando (o null si no editamos)
+  const [contactoEnEdicion, setContactoEnEdicion] = useState(null);
+
+  // useEffect que se ejecuta una sola vez al montar el componente.
+  // Aquí cargamos los contactos iniciales desde JSON Server (GET).
   useEffect(() => {
     const cargarContactos = async () => {
       try {
@@ -49,11 +70,10 @@ function App() {
     cargarContactos();
   }, []);
 
-  // Función que se encarga de agregar un nuevo contacto usando la API
-  // Esta función es async para poder usarla con await en el formulario
+  // Función que se encarga de agregar un nuevo contacto usando la API (CREATE)
   const onAgregarContacto = async (nuevoContacto) => {
     try {
-      // Limpiamos cualquier error viejo antes de intentar guardar
+      // Limpiamos cualquier error previo antes de intentar guardar
       setError("");
 
       // Llamamos al servicio que crea el contacto en JSON Server
@@ -70,12 +90,39 @@ function App() {
         "No se pudo guardar el contacto. Verifica tu conexión o el estado del servidor e intenta nuevamente."
       );
 
-      // Relanzar el error es opcional según cómo quieras manejarlo desde el formulario
+      // Relanzar el error permite que el formulario también pueda reaccionar
       throw error;
     }
   };
 
-  // Función para eliminar un contacto por su id
+  // Función para actualizar un contacto (UPDATE)
+  const onActualizarContacto = async (contactoActualizado) => {
+    try {
+      setError(""); // Limpiamos errores previos
+
+      // Llamamos a la API para actualizar el contacto por id
+      const actualizado = await actualizarContacto(
+        contactoActualizado.id,
+        contactoActualizado
+      );
+
+      // Recorremos la lista y reemplazamos el contacto que coincida por id
+      setContactos((prev) =>
+        prev.map((c) => (c.id === actualizado.id ? actualizado : c))
+      );
+
+      // Limpiamos el contacto en edición (salimos de modo edición)
+      setContactoEnEdicion(null);
+    } catch (error) {
+      console.error("Error al actualizar contacto:", error);
+      setError(
+        "No se pudo actualizar el contacto. Verifica tu conexión o el servidor e intenta nuevamente."
+      );
+      throw error;
+    }
+  };
+
+  // Función para eliminar un contacto por su id (DELETE)
   const onEliminarContacto = async (id) => {
     try {
       setError(""); // Limpiamos errores previos
@@ -83,6 +130,11 @@ function App() {
 
       // Filtramos el contacto eliminado de la lista local
       setContactos((prev) => prev.filter((c) => c.id !== id));
+
+      // Si el contacto que se elimina estaba en edición, cancelamos la edición
+      setContactoEnEdicion((actual) =>
+        actual && actual.id === id ? null : actual
+      );
     } catch (error) {
       // Mostramos el error en consola para depurar
       console.error("Error al eliminar contacto:", error);
@@ -94,22 +146,58 @@ function App() {
     }
   };
 
-  // JSX que renderiza la aplicación
+  // Función para activar el modo edición al hacer clic en "Editar"
+  const onEditarClick = (contacto) => {
+    setContactoEnEdicion(contacto); // Guardamos el contacto que se va a editar
+    setError(""); // Limpiamos posibles errores previos
+  };
+
+  // Función para cancelar la edición y volver a modo "crear"
+  const onCancelarEdicion = () => {
+    setContactoEnEdicion(null);
+  };
+
+  // === LÓGICA DE BÚSQUEDA Y ORDENAMIENTO (Clase 10) ===
+
+  // 1. Filtramos la lista original según el término de búsqueda
+  const contactosFiltrados = contactos.filter((c) => {
+    const termino = busqueda.toLowerCase();
+    const nombre = c.nombre.toLowerCase();
+    const correo = c.correo.toLowerCase();
+    const etiqueta = (c.etiqueta || "").toLowerCase();
+
+    return (
+      nombre.includes(termino) ||
+      correo.includes(termino) ||
+      etiqueta.includes(termino)
+    );
+  });
+
+  // 2. Ordenamos los contactos filtrados por nombre
+  const contactosOrdenados = [...contactosFiltrados].sort((a, b) => {
+    const nombreA = a.nombre.toLowerCase();
+    const nombreB = b.nombre.toLowerCase();
+
+    if (nombreA < nombreB) return ordenAsc ? -1 : 1;
+    if (nombreA > nombreB) return ordenAsc ? 1 : -1;
+    return 0;
+  });
+
+  // JSX que renderiza toda la aplicación
   return (
     <div className="min-h-screen bg-gray-50">
       {/* Contenedor principal centrado */}
       <div className="max-w-4xl mx-auto px-4 py-8">
-        {/* Encabezado principal de la Agenda */}
+        {/* Encabezado principal de la Agenda usando la configuración global */}
         <header className="mb-8">
           <p className="text-xs tracking-[0.3em] text-gray-500 uppercase">
-            Desarrollo Web ReactJS Ficha 3223876
+            Desarrollo Web ReactJS Ficha {APP_INFO.ficha}
           </p>
           <h1 className="text-4xl font-extrabold text-gray-900 mt-2">
-            Agenda ADSO v6
+            {APP_INFO.titulo}
           </h1>
           <p className="text-sm text-gray-600 mt-1">
-            Gestión de contactos conectada a una API local con JSON Server,
-            ahora con validaciones y mejor experiencia de usuario.
+            {APP_INFO.subtitulo}
           </p>
         </header>
 
@@ -125,28 +213,49 @@ function App() {
           <p className="text-sm text-gray-500">Cargando contactos...</p>
         ) : (
           <>
-            {/* Formulario para crear nuevos contactos */}
-            <FormularioContacto onAgregar={onAgregarContacto} />
+            {/* Formulario para crear o editar contactos */}
+            <FormularioContacto
+              onAgregar={onAgregarContacto}
+              onActualizar={onActualizarContacto}
+              contactoEnEdicion={contactoEnEdicion}
+              onCancelarEdicion={onCancelarEdicion}
+            />
 
-            {/* Listado de contactos */}
+            {/* Buscador y botón de orden */}
+            <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-3 mb-4">
+              <input
+                type="text"
+                className="w-full md:flex-1 rounded-xl border-gray-300 focus:ring-purple-500 focus:border-purple-500 text-sm"
+                placeholder="Buscar por nombre, correo o etiqueta..."
+                value={busqueda}
+                onChange={(e) => setBusqueda(e.target.value)}
+              />
+
+              <button
+                type="button"
+                onClick={() => setOrdenAsc((prev) => !prev)}
+                className="bg-gray-100 text-gray-700 text-sm px-4 py-2 rounded-xl border border-gray-200 hover:bg-gray-200"
+              >
+                {ordenAsc ? "Ordenar Z-A" : "Ordenar A-Z"}
+              </button>
+            </div>
+
+            {/* Listado de contactos (usa contactosOrdenados) */}
             <section className="space-y-4">
-              {contactos.length === 0 ? (
-                // Mensaje cuando no existen contactos aún
+              {contactosOrdenados.length === 0 ? (
                 <p className="text-sm text-gray-500">
-                  Aún no tienes contactos registrados. Agrega el primero usando
-                  el formulario superior.
+                  No se encontraron contactos que coincidan con la búsqueda.
                 </p>
               ) : (
-                // Recorremos la lista de contactos y mostramos una tarjeta por cada uno
-                contactos.map((c) => (
+                contactosOrdenados.map((c) => (
                   <ContactoCard
-                    key={c.id} // Key única para cada elemento de la lista
+                    key={c.id}
                     nombre={c.nombre}
                     telefono={c.telefono}
                     correo={c.correo}
                     etiqueta={c.etiqueta}
-                    // onEliminar es una función que llama a onEliminarContacto con el id
                     onEliminar={() => onEliminarContacto(c.id)}
+                    onEditar={() => onEditarClick(c)}
                   />
                 ))
               )}
